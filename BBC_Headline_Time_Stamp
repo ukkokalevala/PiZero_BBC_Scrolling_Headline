@@ -1,0 +1,60 @@
+from luma.core.interface.serial import i2c
+from luma.oled.device import ssd1306
+from PIL import Image, ImageDraw, ImageFont
+import feedparser
+import time
+from datetime import datetime
+import email.utils  # for parsing pubDate
+
+# Setup OLED
+serial = i2c(port=1, address=0x3C)
+device = ssd1306(serial, width=128, height=64)  # or height=32 if needed
+font = ImageFont.load_default()
+
+# Fetch headlines with meta
+def get_headlines():
+    url = "http://feeds.bbci.co.uk/news/rss.xml"
+    feed = feedparser.parse(url)
+    headlines = []
+    for entry in feed.entries[:5]:
+        title = entry.title
+        try:
+            # Convert pubDate to readable time
+            published_time = datetime(*email.utils.parsedate(entry.published)[:6]).strftime('%H:%M')
+        except:
+            published_time = "N/A"
+        source = feed.feed.title if "title" in feed.feed else "BBC"
+        headlines.append((title, f"{published_time} | {source}"))
+    return headlines
+
+# Scroll title on line 1, show meta on line 2
+def display_headline(title, meta, device, font, delay=0.05, pause=1):
+    image = Image.new("1", (device.width, device.height))
+    draw = ImageDraw.Draw(image)
+    title_bbox = draw.textbbox((0, 0), title, font=font)
+    title_width = title_bbox[2] - title_bbox[0]
+
+    line1_y = 0
+    line2_y = 16  # Leave a gap between lines
+
+    if title_width <= device.width:
+        draw.text((0, line1_y), title, font=font, fill=255)
+        draw.text((0, line2_y), meta, font=font, fill=255)
+        device.display(image)
+        time.sleep(pause)
+    else:
+        for offset in range(0, title_width - device.width + 1):
+            image = Image.new("1", (device.width, device.height))
+            draw = ImageDraw.Draw(image)
+            draw.text((-offset, line1_y), title, font=font, fill=255)
+            draw.text((0, line2_y), meta, font=font, fill=255)
+            device.display(image)
+            time.sleep(delay)
+        time.sleep(pause)
+
+# Main loop
+while True:
+    headlines = get_headlines()
+    for title, meta in headlines:
+        display_headline(title, meta, device, font)
+
